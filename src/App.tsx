@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { RouterProvider, matchPath, useLocation } from './lib/router'
 import { StoreProvider, useUI } from './context/StoreContext'
 import { AuthProvider } from './context/AuthContext'
@@ -8,6 +8,7 @@ import { Footer } from './components/layout/Footer'
 import { CartDrawer, CompareTray, CookieBanner, Toasts, WhatsAppFloat } from './components/layout/Overlays'
 import { Splash } from './components/layout/Splash'
 import { applyTracking, trackPage } from './lib/analytics'
+import { reducedMotion, useRevealObserver } from './lib/motion'
 import Home from './pages/Home'
 import Catalog from './pages/Catalog'
 import ProductPage from './pages/ProductPage'
@@ -75,7 +76,32 @@ function Routes() {
   return <NotFound />
 }
 
+/** Transição curta entre páginas + entrada das seções ao rolar */
+function usePageMotion(ref: { current: HTMLElement | null }) {
+  const { pathname } = useLocation()
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      return
+    }
+    const el = ref.current
+    if (!el || reducedMotion() || !el.animate) return
+    el.animate(
+      [
+        { opacity: 0 },
+        { opacity: 1 },
+      ],
+      // só opacidade: transformar o <main> deslocaria as barras fixas de dentro dele
+      { duration: 280, easing: 'cubic-bezier(.2,.7,.2,1)' },
+    )
+  }, [pathname, ref])
+  useRevealObserver(ref, pathname)
+}
+
 function StoreShell() {
+  const mainRef = useRef<HTMLElement | null>(null)
+  usePageMotion(mainRef)
   const [intro, setIntro] = useState(() => {
     try {
       return !sessionStorage.getItem('techcell:intro')
@@ -107,7 +133,7 @@ function StoreShell() {
       </a>
       <Header />
       <CategoryBar />
-      <main id="conteudo" tabIndex={-1}>
+      <main id="conteudo" tabIndex={-1} ref={mainRef}>
         <Routes />
       </main>
       <Footer />

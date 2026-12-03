@@ -107,7 +107,7 @@ export function Toasts() {
   return (
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className={`toast ${t.tone === 'error' ? 'toast-error' : ''}`}>
+        <div key={t.id} className={`toast ${t.tone === 'error' ? 'toast-error' : ''} ${t.leaving ? 'is-leaving' : ''}`}>
           {t.image ? <img src={t.image} alt="" width={48} height={48} /> : <Icon name={t.tone === 'error' ? 'alert' : 'check'} size={20} />}
           <div className="toast-text">
             <strong>{t.title}</strong>
@@ -121,6 +121,7 @@ export function Toasts() {
           <button type="button" className="toast-close" aria-label="Fechar aviso" onClick={() => dismiss(t.id)}>
             <Icon name="close" size={16} />
           </button>
+          <span className="toast-timer" aria-hidden="true" />
         </div>
       ))}
     </div>

@@ -86,6 +86,7 @@ export interface Toast {
   image?: string
   action?: { label: string; to: string }
   tone?: 'default' | 'error'
+  leaving?: boolean
 }
 interface ToastValue {
   toasts: Toast[]
@@ -111,7 +112,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /* ---- avisos ---- */
   const [toasts, setToasts] = useState<Toast[]>([])
   const seq = useRef(0)
-  const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), [])
+  const dismiss = useCallback((id: number) => {
+    // sai com animação e só depois some da lista
+    setToasts((t) => t.map((x) => (x.id === id ? { ...x, leaving: true } : x)))
+    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 240)
+  }, [])
   const notify = useCallback(
     (t: Omit<Toast, 'id'>) => {
       const id = ++seq.current

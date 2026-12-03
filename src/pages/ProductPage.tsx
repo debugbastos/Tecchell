@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '../lib/router'
 import { getProduct, PRODUCTS, type Product } from '../data/products'
 import { DEVICE_BRANDS, deviceLabel, getDevice } from '../data/devices'
@@ -15,6 +15,7 @@ import {
   unitPrice,
 } from '../lib/commerce'
 import { getRecentlyViewed, pushRecentlyViewed, useBodyLock, useDialogFocus, useSeo } from '../lib/hooks'
+import { useSwipe } from '../lib/motion'
 import { useCart, useCompare, useDevice, useToast, useUI, useWishlist, itemDetails } from '../context/StoreContext'
 import { useAuth } from '../context/AuthContext'
 import { db, eq, errorMessage, rpc, storage } from '../lib/api'
@@ -41,57 +42,80 @@ const COMPLEMENTS: Record<string, string[]> = {
 }
 
 /* ---------------- Galeria com zoom e tela cheia ---------------- */
+/** Fotos lado a lado que deslizam (arrastar, setas, miniaturas); lupa no computador */
 function Gallery({ images, name }: { images: string[]; name: string }) {
   const [index, setIndex] = useState(0)
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null)
   const [full, setFull] = useState(false)
-  const touchX = useRef<number | null>(null)
+  const [drag, setDrag] = useState<number | null>(null)
   const canHover = useMemo(() => window.matchMedia('(hover: hover) and (pointer: fine)').matches, [])
   const key = images.join('|')
+  const n = images.length
 
   useEffect(() => setIndex(0), [key])
 
-  const go = (d: number) => setIndex((i) => (i + d + images.length) % images.length)
-  const onTouchStart = (e: TouchEvent) => (touchX.current = e.touches[0].clientX)
-  const onTouchEnd = (e: TouchEvent) => {
-    if (touchX.current == null) return
-    const dx = e.changedTouches[0].clientX - touchX.current
-    if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1)
-    touchX.current = null
-  }
+  const go = (d: number) => setIndex((i) => Math.min(n - 1, Math.max(0, i + d)))
+  const swipe = useSwipe({
+    onNext: () => go(1),
+    onPrev: () => go(-1),
+    onDrag: (dx) => {
+      setZoom(null)
+      // resistência nas pontas
+      setDrag(dx == null ? null : (index === 0 && dx > 0) || (index === n - 1 && dx < 0) ? dx * 0.3 : dx)
+    },
+    threshold: 50,
+  })
 
   return (
     <div className="gallery">
       <div
-        className={`gallery-main ${zoom ? 'is-zoom' : ''}`}
+        className={`gallery-main ${zoom ? 'is-zoom' : ''} ${drag != null ? 'is-dragging' : ''}`}
         onMouseMove={(e) => {
-          if (!canHover) return
+          if (!canHover || drag != null) return
           const r = e.currentTarget.getBoundingClientRect()
           setZoom({ x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 })
         }}
         onMouseLeave={() => setZoom(null)}
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
+        {...(n > 1 ? swipe : {})}
       >
-        <button type="button" className="gallery-open" onClick={() => setFull(true)} aria-label="Ver foto em tela cheia">
-          <img
-            src={images[index]}
-            alt={`${name}, foto ${index + 1} de ${images.length}`}
-            width={1000}
-            height={1000}
-            style={zoom ? { transformOrigin: `${zoom.x}% ${zoom.y}%`, transform: 'scale(2.1)' } : undefined}
-          />
-        </button>
-        {images.length > 1 && (
+        <div className="gallery-track" style={{ transform: `translate3d(calc(${-index * 100}% + ${drag ?? 0}px), 0, 0)` }}>
+          {images.map((src, i) => (
+            <button
+              key={src + i}
+              type="button"
+              className="gallery-open"
+              onClick={() => setFull(true)}
+              aria-label={i === index ? 'Ver foto em tela cheia' : undefined}
+              tabIndex={i === index ? 0 : -1}
+              aria-hidden={i !== index}
+            >
+              <img
+                src={src}
+                alt={`${name}, foto ${i + 1} de ${n}`}
+                width={1000}
+                height={1000}
+                loading={i === 0 ? 'eager' : 'lazy'}
+                draggable={false}
+                style={zoom && i === index ? { transformOrigin: `${zoom.x}% ${zoom.y}%`, transform: 'scale(2.1)' } : undefined}
+              />
+            </button>
+          ))}
+        </div>
+        {n > 1 && (
           <>
-            <button type="button" className="gallery-arrow gallery-prev" onClick={() => go(-1)} aria-label="Foto anterior">
+            <button type="button" className="gallery-arrow gallery-prev" onClick={() => go(-1)} disabled={index === 0} aria-label="Foto anterior">
               <Icon name="chevronLeft" />
             </button>
-            <button type="button" className="gallery-arrow gallery-next" onClick={() => go(1)} aria-label="Próxima foto">
+            <button type="button" className="gallery-arrow gallery-next" onClick={() => go(1)} disabled={index === n - 1} aria-label="Próxima foto">
               <Icon name="chevronRight" />
             </button>
-            <span className="gallery-count">
-              {index + 1}/{images.length}
+            <span className="gallery-count" aria-live="polite">
+              {index + 1}/{n}
+            </span>
+            <span className="gallery-dots" aria-hidden="true">
+              {images.map((src, i) => (
+                <i key={src + i} className={i === index ? 'is-on' : ''} />
+              ))}
             </span>
           </>
         )}
@@ -100,11 +124,11 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
           {canHover ? 'Passe o mouse para ampliar' : 'Toque para ampliar'}
         </span>
       </div>
-      {images.length > 1 && (
+      {n > 1 && (
         <div className="gallery-thumbs" role="tablist" aria-label="Fotos do produto">
           {images.map((src, i) => (
             <button
-              key={src}
+              key={src + i}
               type="button"
               role="tab"
               aria-selected={i === index}

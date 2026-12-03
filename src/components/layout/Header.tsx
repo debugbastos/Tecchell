@@ -14,6 +14,7 @@ import { deviceLabel } from '../../data/devices'
 import { money } from '../../lib/commerce'
 import { waLink } from '../../lib/whatsapp'
 import { readStorage, writeStorage } from '../../lib/hooks'
+import { useScrollDirection } from '../../lib/motion'
 
 /* ---------------- Busca com autocompletar ---------------- */
 type Option = { key: string; label: string; to: string; kind: 'cat' | 'device' | 'product' | 'all' | 'popular' | 'recent'; image?: string; meta?: string }
@@ -182,12 +183,18 @@ export function Header() {
   const [bump, setBump] = useState(false)
   const prevCount = useRef(cart.count)
 
+  const scroll = useScrollDirection()
+
   useEffect(() => {
     if (cart.count > prevCount.current) {
-      setBump(true)
-      const t = window.setTimeout(() => setBump(false), 450)
+      // espera a foto do produto "chegar" no ícone
+      const t1 = window.setTimeout(() => setBump(true), 620)
+      const t2 = window.setTimeout(() => setBump(false), 1100)
       prevCount.current = cart.count
-      return () => window.clearTimeout(t)
+      return () => {
+        window.clearTimeout(t1)
+        window.clearTimeout(t2)
+      }
     }
     prevCount.current = cart.count
   }, [cart.count])
@@ -195,7 +202,7 @@ export function Header() {
   const firstName = profile?.full_name?.split(' ')[0]
 
   return (
-    <header className="hdr">
+    <header className={`hdr ${scroll !== 'top' ? 'is-scrolled' : ''} ${scroll === 'down' ? 'is-compact' : ''}`}>
       {/* celular e tablet */}
       <div className="hdr-m">
         <div className="container hdr-m-row">
@@ -210,7 +217,7 @@ export function Header() {
               <Icon name="bell" size={22} />
               <Counter n={unread} accent />
             </button>
-            <button type="button" className={`icon-btn ${bump ? 'bump' : ''}`} aria-label={`Abrir carrinho, ${cart.count} itens`} onClick={() => ui.open('cart')}>
+            <button type="button" className={`icon-btn ${bump ? 'bump' : ''}`} data-cart-target aria-label={`Abrir carrinho, ${cart.count} itens`} onClick={() => ui.open('cart')}>
               <Icon name="bag" size={22} />
               <Counter n={cart.count} accent />
             </button>
@@ -253,7 +260,7 @@ export function Header() {
               <Icon name="heart" size={22} />
               <Counter n={wishlist.ids.length} />
             </Link>
-            <button type="button" className={`icon-btn hdr-cart ${bump ? 'bump' : ''}`} aria-label={`Abrir carrinho, ${cart.count} itens`} onClick={() => ui.open('cart')}>
+            <button type="button" className={`icon-btn hdr-cart ${bump ? 'bump' : ''}`} data-cart-target aria-label={`Abrir carrinho, ${cart.count} itens`} onClick={() => ui.open('cart')}>
               <Icon name="bag" size={22} />
               <Counter n={cart.count} accent />
             </button>
@@ -305,7 +312,7 @@ export function BottomNav() {
         <span>Categorias</span>
       </button>
       <Link to="/loja" className={`bnav-main ${on('/loja') ? 'is-on' : ''}`} aria-current={on('/loja') ? 'page' : undefined}>
-        <span className="bnav-main-btn">
+        <span className="bnav-main-btn" data-cart-target>
           <Icon name="bag" size={24} />
           {cart.count > 0 && <em>{cart.count}</em>}
         </span>

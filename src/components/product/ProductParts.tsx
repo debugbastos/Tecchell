@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useNavigate } from '../../lib/router'
 import { Icon } from '../ui/Icon'
 import type { Product } from '../../data/products'
@@ -18,6 +18,8 @@ import {
 import { useCart, useCompare, useDevice, useToast, useUI, useWishlist } from '../../context/StoreContext'
 import { DEVICE_BRANDS, deviceLabel, devicesByBrand, getDevice } from '../../data/devices'
 import { waLink } from '../../lib/whatsapp'
+import { flyToCart, useRail } from '../../lib/motion'
+import { ArrowButton } from '../ui/Carousel'
 
 /* ---------------- Preço ---------------- */
 export function Price({
@@ -133,6 +135,52 @@ function useQuickAdd(product: Product) {
   return { can, sel: { color, storage, model }, out }
 }
 
+/* ---------------- Botão de compra rápida ---------------- */
+/**
+ * Adiciona direto quando o produto não exige escolha (cor, modelo).
+ * Retorno visual: a foto voa até o carrinho e o botão vira um "check".
+ */
+export function useAddToCart(product: Product) {
+  const cart = useCart()
+  const { notify } = useToast()
+  const navigate = useNavigate()
+  const quick = useQuickAdd(product)
+  const [added, setAdded] = useState(false)
+  const timer = useRef(0)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const url = `/produto/${product.slug}`
+
+  const add = (source?: Element | null) => {
+    if (!quick.can) {
+      navigate(url)
+      return
+    }
+    const res = cart.add({ productId: product.id, ...quick.sel })
+    if (res.ok) {
+      flyToCart(source, product.images[0])
+      setAdded(true)
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => setAdded(false), 1800)
+      notify({
+        title: 'Adicionado ao carrinho',
+        description: product.name + (quick.sel.model ? ` para ${deviceLabel(quick.sel.model)}` : ''),
+        image: product.images[0],
+        action: { label: 'Ver carrinho', to: '/carrinho' },
+      })
+    } else notify({ title: 'Não foi possível adicionar', description: res.reason, tone: 'error' })
+  }
+
+  const label = quick.out
+    ? `Ver ${product.name} e pedir aviso`
+    : quick.can
+      ? `Adicionar ${product.name} ao carrinho`
+      : needsModelChoice(product)
+        ? `Escolher o modelo de ${product.name}`
+        : `Escolher opções de ${product.name}`
+
+  return { can: quick.can, out: quick.out, added, add, label }
+}
+
 /* ---------------- Card de produto ---------------- */
 export function ProductCard({
   product,
@@ -145,59 +193,58 @@ export function ProductCard({
   layout?: 'grid' | 'rail'
   showCompare?: boolean
 }) {
-  const cart = useCart()
   const wishlist = useWishlist()
   const compare = useCompare()
   const { notify } = useToast()
-  const navigate = useNavigate()
   const cat = primaryCategory(product)
   const url = `/produto/${product.slug}`
-  const quick = useQuickAdd(product)
+  const buy = useAddToCart(product)
   const fav = wishlist.has(product.id)
   const inCompare = compare.has(product.id)
-
-  const onAdd = () => {
-    if (!quick.can) {
-      navigate(url)
-      return
-    }
-    const res = cart.add({ productId: product.id, ...quick.sel })
-    if (res.ok)
-      notify({
-        title: 'Adicionado ao carrinho',
-        description: product.name + (quick.sel.model ? ` para ${deviceLabel(quick.sel.model)}` : ''),
-        image: product.images[0],
-        action: { label: 'Ver carrinho', to: '/carrinho' },
-      })
-    else notify({ title: 'Não foi possível adicionar', description: res.reason, tone: 'error' })
-  }
-
-  const addLabel = quick.out
-    ? `Ver ${product.name} e pedir aviso`
-    : quick.can
-      ? `Adicionar ${product.name} ao carrinho`
-      : needsModelChoice(product)
-        ? `Escolher o modelo de ${product.name}`
-        : `Escolher opções de ${product.name}`
+  const [loaded, setLoaded] = useState(false)
+  const [pop, setPop] = useState(false)
+  const mediaRef = useRef<HTMLDivElement>(null)
 
   return (
-    <article className={`pcard pcard-${layout} ${quick.out ? 'is-out' : ''}`}>
-      <div className="pcard-media">
+    <article className={`pcard pcard-${layout} ${buy.out ? 'is-out' : ''} ${loaded ? 'is-loaded' : ''}`}>
+      <div className="pcard-media" ref={mediaRef}>
         <Link to={url} tabIndex={-1} aria-hidden="true" className="pcard-img">
-          <img src={product.images[0]} alt="" width={600} height={600} loading={priority ? 'eager' : 'lazy'} decoding="async" />
+          <img
+            src={product.images[0]}
+            alt=""
+            width={600}
+            height={600}
+            loading={priority ? 'eager' : 'lazy'}
+            decoding="async"
+            ref={(el) => {
+              if (el?.complete && el.naturalWidth && !loaded) setLoaded(true)
+            }}
+            onLoad={() => setLoaded(true)}
+            onError={() => setLoaded(true)}
+          />
           {product.images[1] && <img className="pcard-alt" src={product.images[1]} alt="" loading="lazy" decoding="async" />}
         </Link>
-        {quick.out && <span className="pcard-out">Esgotado</span>}
+        {buy.out && <span className="pcard-out">Esgotado</span>}
         <Badges product={product} />
         <button
           type="button"
-          className={`pcard-fav ${fav ? 'is-on' : ''}`}
+          className={`pcard-fav ${fav ? 'is-on' : ''} ${pop ? 'is-pop' : ''}`}
           aria-pressed={fav}
           aria-label={fav ? `Remover ${product.name} dos favoritos` : `Salvar ${product.name} nos favoritos`}
-          onClick={() => wishlist.toggle(product.id)}
+          onClick={() => {
+            if (!fav) setPop(true)
+            wishlist.toggle(product.id)
+          }}
+          onAnimationEnd={() => setPop(false)}
         >
           <Icon name="heart" size={17} />
         </button>
+        {buy.can && (
+          <button type="button" className="pcard-quick" onClick={() => buy.add(mediaRef.current)} tabIndex={-1} aria-hidden="true">
+            <Icon name="plus" size={16} />
+            Adicionar
+          </button>
+        )}
       </div>
       <div className="pcard-body">
         {cat && <p className="pcard-cat">{cat.name}</p>}
@@ -210,12 +257,14 @@ export function ProductCard({
           <Price value={product.price} compareAt={product.compareAt} size="sm" details="pix" />
           <button
             type="button"
-            className={`pcard-add ${quick.can ? '' : 'is-choose'}`}
-            onClick={onAdd}
-            aria-label={addLabel}
-            title={quick.can ? 'Adicionar ao carrinho' : quick.out ? 'Ver produto' : 'Escolher opções'}
+            className={`pcard-add ${buy.can ? '' : 'is-choose'} ${buy.added ? 'is-added' : ''}`}
+            onClick={() => buy.add(mediaRef.current)}
+            aria-label={buy.added ? `${product.name} adicionado ao carrinho` : buy.label}
+            title={buy.can ? 'Adicionar ao carrinho' : buy.out ? 'Ver produto' : 'Escolher opções'}
           >
-            <Icon name={quick.can ? 'bag' : 'arrowRight'} size={18} />
+            <span className="pcard-add-ico" key={buy.added ? 'ok' : 'buy'}>
+              <Icon name={buy.added ? 'check' : buy.can ? 'bag' : 'arrowRight'} size={18} />
+            </span>
           </button>
         </div>
         {showCompare && (
@@ -238,7 +287,7 @@ export function ProductCard({
 
 export function ProductGrid({ products, priority = 0, showCompare = false }: { products: Product[]; priority?: number; showCompare?: boolean }) {
   return (
-    <div className="pgrid">
+    <div className="pgrid" data-reveal="stagger">
       {products.map((p, i) => (
         <ProductCard key={p.id} product={p} priority={i < priority} showCompare={showCompare} />
       ))}
@@ -246,15 +295,36 @@ export function ProductGrid({ products, priority = 0, showCompare = false }: { p
   )
 }
 
-/** Vitrine: rolagem lateral no celular, linha de até 6 no computador */
-export function ProductRail({ products, label }: { products: Product[]; label: string }) {
+/**
+ * Vitrine em carrossel: rolagem com o dedo no celular, setas e barra de
+ * posição no computador. Com `autoplay` (ms), anda sozinha um card por vez.
+ */
+export function ProductRail({ products, label, autoplay = 0 }: { products: Product[]; label: string; autoplay?: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const rail = useRail(ref, autoplay)
+  const key = products.map((p) => p.id).join('|')
+  useEffect(() => {
+    rail.reset()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
   return (
-    <div className="prail" role="list" aria-label={label}>
-      {products.map((p) => (
-        <div role="listitem" key={p.id} className="prail-item">
-          <ProductCard product={p} layout="rail" />
-        </div>
-      ))}
+    <div className={`rail ${rail.running ? 'is-auto' : ''}`} {...rail.bind}>
+      <div className="prail" ref={ref} role="list" aria-label={label} key={key}>
+        {products.map((p, i) => (
+          <div role="listitem" key={p.id} className="prail-item" style={{ '--i': Math.min(i, 7) } as CSSProperties}>
+            <ProductCard product={p} layout="rail" />
+          </div>
+        ))}
+      </div>
+      {(rail.canPrev || rail.canNext) && (
+        <>
+          <ArrowButton dir="prev" className="rail-arrow" onClick={rail.prev} disabled={!rail.canPrev} label={`Ver anteriores em ${label}`} />
+          <ArrowButton dir="next" className="rail-arrow" onClick={rail.next} disabled={!rail.canNext} label={`Ver mais em ${label}`} />
+          <div className="rail-track" aria-hidden="true">
+            <span style={{ width: `${rail.size * 100}%`, transform: `translateX(${(rail.progress * (1 - rail.size) * 100) / Math.max(rail.size, 0.0001)}%)` }} />
+          </div>
+        </>
+      )}
     </div>
   )
 }

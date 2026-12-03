@@ -14,7 +14,8 @@ import {
   HeroCarousel,
   HowItWorks,
   Inspirations,
-  PromoCard,
+  OfferCarousel,
+  PerksMarquee,
   RecentShelf,
   Shelf,
   ShowcaseTabs,
@@ -46,13 +47,14 @@ export default function Home() {
   return (
     <div className="home">
       <HeroCarousel />
+      <PerksMarquee />
       <CategoryNav />
       <DeviceStrip />
       <ShowcaseTabs />
-      <PromoCard />
+      <OfferCarousel />
       {deviceId && <Shelf title={`Feitos para o ${deviceLabel(deviceId)}`} products={forDevice} to={`/loja?ap=${deviceId}`} />}
       <Benefits />
-      <Shelf title="Carga e cabos" products={audio} to="/categoria/carregadores" />
+      <Shelf title="Carga e cabos" products={audio} to="/categoria/carregadores" autoplay={6000} />
       <Inspirations />
       <DealsNewsletter />
       <RecentShelf />
